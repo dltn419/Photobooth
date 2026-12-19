@@ -1,163 +1,129 @@
-// src/App.tsx
 import { useState } from 'react';
-import { Camera, Sparkles, Heart, Download, Timer, Image as ImageIcon } from 'lucide-react';
+import { Camera, Check, Images, Timer } from 'lucide-react';
 import { CameraView } from './CameraView';
 import { EditView } from './EditView';
-import { APP_TITLE, type FrameTemplate, type Photo } from './types';
-import { bundledFrames, builtinFrames } from './frames';
+import { APP_TITLE, FRAME_H, FRAME_W, SLOT_COUNT, type FrameTemplate, type Photo } from './types';
+import { builtinFrames } from './frames';
+import { drawImageCover, loadImage } from './compose';
 
-type Phase = 'home' | 'camera' | 'edit';
+type Phase = 'home' | 'camera' | 'edit' | 'album';
 
-function App() {
+async function readAlbum(files: File[], frame: FrameTemplate) {
+  const photos: Photo[] = [];
+  // Decode one original at a time to limit memory on phones.
+  for (const [slotIndex, file] of files.entries()) {
+    const url = URL.createObjectURL(file);
+    try {
+      const image = await loadImage(url);
+      const canvas = document.createElement('canvas');
+      const { w, h } = frame.slots[slotIndex];
+      canvas.width = w;
+      canvas.height = h;
+      drawImageCover(canvas.getContext('2d')!, image, 0, 0, w, h);
+      photos.push({ id: String(slotIndex), src: canvas.toDataURL(), slotIndex, takeIndex: 0 });
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  return photos;
+}
+
+export default function App() {
   const [phase, setPhase] = useState<Phase>('home');
   const [photos, setPhotos] = useState<Photo[]>([]);
-  const [selectedFrame, setSelectedFrame] = useState<FrameTemplate>(
-    bundledFrames.length > 0 ? bundledFrames[0] : builtinFrames[0]
-  );
-  const [timerSeconds, setTimerSeconds] = useState<number>(5);
+  const [selectedFrame, setSelectedFrame] = useState(builtinFrames[0]);
+  const [timerSeconds, setTimerSeconds] = useState(5);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
-  const startCamera = () => {
-    setPhase('camera');
-  };
-
-  const handleCaptureComplete = (capturedPhotos: Photo[], frame: FrameTemplate) => {
-    setPhotos(capturedPhotos);
-    setSelectedFrame(frame);
-    setPhase('edit');
-  };
-
-  const handleBackToCamera = () => {
+  function goHome() {
     setPhotos([]);
-    setPhase('camera');
-  };
-
-  const handleBackHome = () => {
-    setPhotos([]);
+    setError('');
     setPhase('home');
-  };
+  }
+
+  async function importPhotos(files: File[]) {
+    if (files.length !== SLOT_COUNT) {
+      setError('사진을 한 번에 4장 선택해 주세요.');
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      setPhotos(await readAlbum(files, selectedFrame));
+      setPhase('album');
+    } catch {
+      setError('읽을 수 없는 사진이 있어요. JPG 또는 PNG 사진으로 다시 골라 주세요.');
+    } finally {
+      setLoading(false);
+    }
+  }
 
   if (phase === 'camera') {
-    return (
-      <CameraView
-        initialFrame={selectedFrame}
-        timerSeconds={timerSeconds}
-        onComplete={handleCaptureComplete}
-        onCancel={handleBackHome}
-      />
-    );
+    return <CameraView initialFrame={selectedFrame} timerSeconds={timerSeconds} onCancel={goHome}
+      onComplete={(shots, frame) => {
+        setPhotos(shots);
+        setSelectedFrame(frame);
+        setPhase('edit');
+      }} />;
   }
 
-  if (phase === 'edit') {
-    return (
-      <EditView
-        photos={photos}
-        initialFrame={selectedFrame}
-        onBack={handleBackToCamera}
-      />
-    );
+  if (phase === 'edit' || phase === 'album') {
+    return <EditView photos={photos} album={phase === 'album'} onBack={goHome}
+      onRetake={() => {
+        setPhotos([]);
+        setPhase('camera');
+      }}
+      initialFrame={{ ...selectedFrame, slots: selectedFrame.slots.map((slot, i) => ({
+        ...slot, photoId: photos.find(p => p.slotIndex === i)?.id ?? null,
+      })) }} />;
   }
-
-  const framesList = bundledFrames.length > 0 ? bundledFrames : builtinFrames;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-brand-50 via-white to-brand-100 flex flex-col items-center justify-center p-6 relative overflow-hidden">
-      <div className="absolute top-0 left-0 w-72 h-72 bg-brand-200 rounded-full opacity-30 blur-3xl -translate-x-1/3 -translate-y-1/3" />
-      <div className="absolute bottom-0 right-0 w-96 h-96 bg-brand-300 rounded-full opacity-20 blur-3xl translate-x-1/3 translate-y-1/3" />
-
-      <div className="relative z-10 flex flex-col items-center gap-6 max-w-md w-full text-center">
-        {/* 타이틀 헤더 */}
-        <div className="flex flex-col items-center gap-2 animate-fadeIn">
-          <div className="relative">
-            <div className="w-16 h-16 bg-brand-500 rounded-2xl flex items-center justify-center shadow-xl rotate-3">
-              <Camera size={32} className="text-white" />
-            </div>
-            <Sparkles size={20} className="absolute -top-2 -right-2 text-brand-400 animate-pop" />
+    <main className="booth">
+      <div className="studio">
+        <section className="sample">
+          <h1 className="font-display"><Camera size={30} />{APP_TITLE}</h1>
+          <div className="print">
+            {selectedFrame.slots.map(({ x, y, w, h }, i) => (
+              <span key={i} style={{
+                left: x / FRAME_W * 100 + '%', top: y / FRAME_H * 100 + '%',
+                width: w / FRAME_W * 100 + '%', height: h / FRAME_H * 100 + '%',
+              }}>{i + 1}</span>
+            ))}
+            {selectedFrame.overlayUrl && <img src={selectedFrame.overlayUrl} alt={selectedFrame.name} />}
           </div>
-          <h1 className="font-display text-4xl text-brand-600 mt-2">{APP_TITLE}</h1>
-          <p className="font-body text-gray-500 text-sm">지금 이 순간을 네 컷에 담아보세요</p>
-        </div>
-
-        {/* 1. 프레임 선택 카드 */}
-        <div className="w-full bg-white/80 backdrop-blur-sm p-4 rounded-2xl border border-brand-100 shadow-sm flex flex-col items-start gap-2">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
-            <ImageIcon size={16} className="text-brand-500" />
-            <span>프레임 선택</span>
-          </div>
-          <div className="grid grid-cols-3 gap-2 w-full">
-            {framesList.map((f) => (
-              <button
-                key={f.id}
-                onClick={() => setSelectedFrame(f)}
-                className={`relative aspect-[1181/1748] rounded-lg overflow-hidden border-2 transition-all ${
-                  selectedFrame.id === f.id
-                    ? 'border-brand-500 ring-2 ring-brand-300 scale-105 shadow-md'
-                    : 'border-gray-200 hover:border-brand-300 opacity-70'
-                }`}
-              >
-                {f.overlayUrl ? (
-                  <img src={f.overlayUrl} alt={f.name} className="w-full h-full object-cover" />
-                ) : (
-                  <div className="w-full h-full" style={{ backgroundColor: f.bgColor }} />
-                )}
+        </section>
+        <fieldset disabled={loading} className="settings">
+          <h2>프레임 선택 <span>{selectedFrame.name}</span></h2>
+          <div className="frames">
+            {builtinFrames.map(frame => (
+              <button key={frame.id} aria-label={frame.name} aria-pressed={frame.id === selectedFrame.id}
+                onClick={() => setSelectedFrame(frame)}>
+                {frame.overlayUrl && <img src={frame.overlayUrl} alt="" />}
+                {frame.id === selectedFrame.id && <Check size={18} />}
               </button>
             ))}
           </div>
-        </div>
-
-        {/* 2. 카운트다운 타이머 선택 카드 */}
-        <div className="w-full bg-white/80 backdrop-blur-sm p-4 rounded-2xl border border-brand-100 shadow-sm flex flex-col items-start gap-2">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
-            <Timer size={16} className="text-brand-500" />
-            <span>촬영 카운트다운 선택</span>
-          </div>
-          <div className="grid grid-cols-3 gap-2 w-full">
-            {[5, 8, 10].map((sec) => (
-              <button
-                key={sec}
-                onClick={() => setTimerSeconds(sec)}
-                className={`py-2.5 rounded-xl border text-sm font-bold transition-all ${
-                  timerSeconds === sec
-                    ? 'bg-brand-500 text-white border-brand-500 shadow-md'
-                    : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
-                }`}
-              >
-                {sec}초
-              </button>
+          <h2><Timer size={18} />촬영 타이머</h2>
+          <div className="grid grid-cols-3 gap-2">
+            {[5, 8, 10].map(sec => (
+              <button key={sec} aria-pressed={timerSeconds === sec} onClick={() => setTimerSeconds(sec)}>{sec}초</button>
             ))}
           </div>
-        </div>
-
-        {/* 안내 아이콘 카드 */}
-        <div className="grid grid-cols-2 gap-2.5 w-full">
-          <FeatureCard icon={<Camera size={18} />} title="칸 확대 촬영" desc="찍는 칸이 화면을 채움" />
-          <FeatureCard icon={<Heart size={18} />} title="칸마다 2장" desc="8컷 중 4컷 선택" />
-          <FeatureCard icon={<Sparkles size={18} />} title="프레임 지원" desc="다양한 디자인 지원" />
-          <FeatureCard icon={<Download size={18} />} title="고화질 저장" desc="JPG 다운로드" />
-        </div>
-
-        {/* 시작하기 버튼 */}
-        <button
-          onClick={startCamera}
-          className="w-full flex items-center justify-center gap-2 py-4 bg-brand-500 text-white rounded-2xl font-display text-xl shadow-xl hover:bg-brand-600 active:scale-95 transition-all"
-        >
-          <Camera size={24} />
-          촬영 시작하기
-        </button>
+          <p>한 칸에 두 번씩 찍고 가장 좋은 네 컷을 골라요.</p>
+          <button className="primary" onClick={() => setPhase('camera')}><Camera size={21} />촬영 시작하기</button>
+          <label className="album">
+            <Images size={19} />{loading ? '사진을 불러오는 중…' : '앨범에서 4장 고르기'}
+            <input type="file" className="sr-only" accept="image/*" multiple onChange={event => {
+              const files = Array.from(event.target.files ?? []);
+              event.target.value = '';
+              if (files.length) void importPhotos(files);
+            }} />
+          </label>
+          {error && <div role="alert" className="text-brand-700 text-sm">{error}</div>}
+        </fieldset>
       </div>
-    </div>
+    </main>
   );
 }
-
-function FeatureCard({ icon, title, desc }: { icon: React.ReactNode; title: string; desc: string }) {
-  return (
-    <div className="flex flex-col items-start gap-1 p-3 bg-white/70 backdrop-blur-sm rounded-xl border border-brand-100 shadow-sm">
-      <div className="w-7 h-7 bg-brand-50 rounded-lg flex items-center justify-center text-brand-500">
-        {icon}
-      </div>
-      <h3 className="font-display text-xs text-gray-800">{title}</h3>
-      <p className="text-[10px] text-gray-400 font-body">{desc}</p>
-    </div>
-  );
-}
-
-export default App;

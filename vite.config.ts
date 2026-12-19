@@ -2,7 +2,6 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath, URL } from 'node:url';
 import fs from 'node:fs';
-import path from 'node:path';
 
 function bundledFramesPlugin(): Plugin {
   const virtualId = 'virtual:bundled-frames';

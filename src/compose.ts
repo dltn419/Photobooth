@@ -1,12 +1,19 @@
-import { FRAME_W, FRAME_H, type FrameTemplate, type Photo } from './types';
+import { FRAME_W, FRAME_H, type FrameTemplate } from './types';
+
+export async function loadImage(src: string) {
+  const image = new Image();
+  image.src = src;
+  await image.decode();
+  return image;
+}
 
 export function composeFinalImage(
+  canvas: HTMLCanvasElement,
   frame: FrameTemplate,
-  photos: Record<string, Photo>,
+  photos: Record<string, HTMLImageElement>,
   customFrameImage: HTMLImageElement | null,
   filterCss: string = 'none', // 4번째 인자로 필터 CSS 수신
-): HTMLCanvasElement {
-  const canvas = document.createElement('canvas');
+) {
   canvas.width = FRAME_W;
   canvas.height = FRAME_H;
   const ctx = canvas.getContext('2d')!;
@@ -21,12 +28,8 @@ export function composeFinalImage(
 
   // Draw each photo into its slot with the active filter
   for (const slot of frame.slots) {
-    if (!slot.photoId) continue;
-    const photo = photos[slot.photoId];
-    if (!photo) continue;
-
-    const img = new Image();
-    img.src = photo.src;
+    if (!slot.photoId || !photos[slot.photoId]) throw new Error('Missing photo');
+    const img = photos[slot.photoId];
 
     // 사진에만 필터 적용 후 restore로 상태 복구
     ctx.save();
@@ -46,11 +49,9 @@ export function composeFinalImage(
     ctx.textBaseline = 'middle';
     ctx.fillText(frame.decorations, FRAME_W / 2, FRAME_H - 80);
   }
-
-  return canvas;
 }
 
-function drawImageCover(
+export function drawImageCover(
   ctx: CanvasRenderingContext2D,
   img: HTMLImageElement,
   x: number,

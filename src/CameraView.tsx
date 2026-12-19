@@ -158,9 +158,9 @@ export function CameraView({ initialFrame, timerSeconds = 5, onComplete, onCance
     const normH = boxHeightOnScreen / stageRect.height;
 
     let sourceX = cropX + normX * renderVWidth;
-    let sourceY = cropY + normY * renderVHeight;
-    let sourceWidth = normW * renderVWidth;
-    let sourceHeight = normH * renderVHeight;
+    const sourceY = cropY + normY * renderVHeight;
+    const sourceWidth = normW * renderVWidth;
+    const sourceHeight = normH * renderVHeight;
 
     // 6. 셀카(전면 카메라) 좌우 반전 보정
     if (facing === 'user') {

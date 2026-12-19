@@ -1,8 +1,8 @@
-import { useRef, useState, useEffect, useCallback } from 'react';
+import { Fragment, useRef, useState, useEffect } from 'react';
 import { Download, ArrowLeft, RotateCcw, Check, Sparkles } from 'lucide-react';
 import { defaultSlots, bundledFrames } from './frames';
-import { APP_TITLE, FRAME_W, FRAME_H, SLOT_COUNT, type FrameTemplate, type Photo } from './types';
-import { composeFinalImage, canvasToJpgBlob, downloadBlob } from './compose';
+import { APP_TITLE, SLOT_COUNT, type FrameTemplate, type Photo } from './types';
+import { loadImage, composeFinalImage, canvasToJpgBlob, downloadBlob } from './compose';
 
 // 필터 프리셋 정의 (핵심 4종, 뽀샤시에 피부 매끈화 효과 추가)
 export type FilterType = 'normal' | 'grayscale' | 'warm' | 'warm2' | 'vintage';
@@ -31,19 +31,18 @@ const FILTER_OPTIONS: FilterOption[] = [
   { id: 'vintage', name: '빈티지', cssFilter: 'sepia(35%) contrast(105%) brightness(95%)' },
 ];
 type Props = {
+  album: boolean;
   photos: Photo[];
   initialFrame: FrameTemplate;
   onBack: () => void;
+  onRetake: () => void;
 };
 
-export function EditView({ photos, initialFrame, onBack }: Props) {
+export function EditView({ album, photos, initialFrame, onBack, onRetake }: Props) {
   const [frame, setFrame] = useState<FrameTemplate>(initialFrame);
-  const [photoMap] = useState<Record<string, Photo>>(() => {
-    const map: Record<string, Photo> = {};
-    for (const p of photos) map[p.id] = p;
-    return map;
-  });
-  const [overlayImg, setOverlayImg] = useState<HTMLImageElement | null>(null);
+  const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [selectedFilter, setSelectedFilter] = useState<FilterType>('normal');
   const [isSaving, setIsSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -54,80 +53,33 @@ export function EditView({ photos, initialFrame, onBack }: Props) {
   const photosForSlot = (slotIndex: number) =>
     photos.filter((p) => p.slotIndex === slotIndex).sort((a, b) => a.takeIndex - b.takeIndex);
 
-  const drawImageCover = (
-    ctx: CanvasRenderingContext2D,
-    img: HTMLImageElement,
-    x: number,
-    y: number,
-    w: number,
-    h: number
-  ) => {
-    const imgRatio = img.width / img.height;
-    const slotRatio = w / h;
-    let sx = 0,
-      sy = 0,
-      sw = img.width,
-      sh = img.height;
-    if (imgRatio > slotRatio) {
-      sw = img.height * slotRatio;
-      sx = (img.width - sw) / 2;
-    } else {
-      sh = img.width / slotRatio;
-      sy = (img.height - sh) / 2;
+  useEffect(() => {
+    let cancelled = false;
+    setReady(false);
+    setFailed(false);
+    setSaved(false);
+
+    async function render() {
+      const images = await Promise.all(frame.slots.map(async ({ photoId }) => {
+        const photo = photos.find(p => p.id === photoId);
+        if (!photo) throw new Error('Missing photo');
+        return [photo.id, await loadImage(photo.src)] as const;
+      }));
+      const overlay = frame.overlayUrl ? await loadImage(frame.overlayUrl) : null;
+      if (cancelled || !previewRef.current) return;
+      composeFinalImage(previewRef.current, frame, Object.fromEntries(images), overlay, activeFilterCss);
+      setReady(true);
     }
-    ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+
+    render().catch(() => { if (!cancelled) setFailed(true); });
+    return () => { cancelled = true; };
+  }, [frame, photos, activeFilterCss, retry]);
+
+  const swap = (i: number) => {
+    const slots = frame.slots.map(slot => ({ ...slot }));
+    [slots[i].photoId, slots[i+1].photoId] = [slots[i+1].photoId, slots[i].photoId];
+    setFrame({ ...frame, slots });
   };
-
-  const drawPreview = useCallback(() => {
-    const canvas = previewRef.current;
-    if (!canvas) return;
-    canvas.width = FRAME_W;
-    canvas.height = FRAME_H;
-    const ctx = canvas.getContext('2d')!;
-
-    ctx.clearRect(0, 0, FRAME_W, FRAME_H);
-    ctx.fillStyle = frame.bgColor;
-    ctx.fillRect(0, 0, FRAME_W, FRAME_H);
-
-    for (const slot of frame.slots) {
-      if (!slot.photoId) {
-        ctx.fillStyle = 'rgba(0,0,0,0.08)';
-        ctx.fillRect(slot.x, slot.y, slot.w, slot.h);
-        continue;
-      }
-      const photo = photoMap[slot.photoId];
-      if (!photo) continue;
-      const img = new Image();
-      img.onload = () => {
-        ctx.save();
-        ctx.filter = activeFilterCss;
-        drawImageCover(ctx, img, slot.x, slot.y, slot.w, slot.h);
-        ctx.restore();
-
-        if (overlayImg) ctx.drawImage(overlayImg, 0, 0, FRAME_W, FRAME_H);
-      };
-      img.src = photo.src;
-    }
-
-    if (overlayImg) {
-      ctx.drawImage(overlayImg, 0, 0, FRAME_W, FRAME_H);
-    }
-  }, [frame, photoMap, overlayImg, activeFilterCss]);
-
-  useEffect(() => {
-    const timer = setTimeout(drawPreview, 50);
-    return () => clearTimeout(timer);
-  }, [drawPreview]);
-
-  useEffect(() => {
-    if (!frame.overlayUrl) {
-      setOverlayImg(null);
-      return;
-    }
-    const img = new Image();
-    img.onload = () => setOverlayImg(img);
-    img.src = frame.overlayUrl;
-  }, [frame.overlayUrl]);
 
   const assignSlot = (slotIndex: number, photoId: string) => {
     const newSlots = [...frame.slots];
@@ -157,11 +109,11 @@ export function EditView({ photos, initialFrame, onBack }: Props) {
   };
 
   const handleSave = async () => {
+    const canvas = previewRef.current;
+    if (!ready || !canvas) return;
     setIsSaving(true);
     setSaved(false);
     try {
-      await preloadImages(photoMap, frame);
-      const canvas = composeFinalImage(frame, photoMap, overlayImg, activeFilterCss);
       const blob = await canvasToJpgBlob(canvas, 0.95);
       const date = new Date().toISOString().slice(0, 10).replace(/-/g, '');
       downloadBlob(blob, `파천네컷_${date}.jpg`);
@@ -182,7 +134,7 @@ export function EditView({ photos, initialFrame, onBack }: Props) {
           className="flex items-center gap-1.5 text-gray-600 hover:text-brand-600 transition-colors"
         >
           <ArrowLeft size={20} />
-          <span className="text-sm font-medium">다시 촬영</span>
+          <span className="text-sm font-medium">처음으로</span>
         </button>
         <h1 className="font-display text-lg text-brand-600">{APP_TITLE}</h1>
         <button
@@ -198,12 +150,15 @@ export function EditView({ photos, initialFrame, onBack }: Props) {
         {/* CP1300 비율 (1181/1748) 미리보기 영역 */}
         <div className="flex-1 flex flex-col items-center gap-4">
           <div className="relative w-full max-w-xs aspect-[1181/1748] rounded-2xl overflow-hidden shadow-2xl bg-white">
-            <canvas ref={previewRef} className="w-full h-full" />
+            <canvas ref={previewRef} className={ready ? 'w-full h-full' : 'hidden'} />
+            {!ready && <div className="flex h-full items-center justify-center" role="status">
+              {failed ? <button onClick={() => setRetry(retry + 1)}>불러오기 실패 · 다시 시도</button> : '미리보기 준비 중…'}
+            </div>}
           </div>
 
           <button
             onClick={handleSave}
-            disabled={isSaving}
+            disabled={!ready || isSaving}
             className={`flex items-center justify-center gap-2 px-8 py-3.5 rounded-xl font-display text-lg shadow-lg active:scale-95 transition-all w-full max-w-xs ${
               saved
                 ? 'bg-green-500 text-white'
@@ -224,6 +179,7 @@ export function EditView({ photos, initialFrame, onBack }: Props) {
               </>
             )}
           </button>
+          {!album && <button className="text-brand-700 py-2" onClick={onRetake}>다시 촬영</button>}
         </div>
 
         <div className="w-full lg:w-80 flex flex-col gap-6">
@@ -233,7 +189,7 @@ export function EditView({ photos, initialFrame, onBack }: Props) {
               <Sparkles size={16} className="text-brand-500" />
               <span>사진 필터</span>
             </div>
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-5 gap-1">
               {FILTER_OPTIONS.map((f) => (
                 <button
                   key={f.id}
@@ -244,7 +200,7 @@ export function EditView({ photos, initialFrame, onBack }: Props) {
                       : 'border-gray-200 hover:border-brand-300 bg-white'
                   }`}
                 >
-                  <div className="w-12 h-12 rounded-lg overflow-hidden bg-gray-100 border border-gray-100">
+                  <div className="w-full aspect-square rounded-lg overflow-hidden bg-gray-100 border border-gray-100">
                     {photos[0] ? (
                       <img
                         src={photos[0].src}
@@ -291,6 +247,20 @@ export function EditView({ photos, initialFrame, onBack }: Props) {
             </div>
           )}
 
+          {album ? (
+            <div>
+              <h3 className="font-display text-sm text-gray-700 mb-2">사진 순서 바꾸기</h3>
+              <div className="flex items-center">
+                {frame.slots.map((slot, i) => (
+                  <Fragment key={i}>
+                    <img className="min-w-0 flex-1 rounded-lg" src={photos.find(p => p.id === slot.photoId)?.src} alt={`${i+1}번 사진`} />
+                    {i < SLOT_COUNT - 1 && <button className="shrink-0 w-9 h-12 text-brand-700 text-xl"
+                      aria-label={`${i+1}번과 ${i+2}번 바꾸기`} onClick={() => swap(i)}>⇄</button>}
+                  </Fragment>
+                ))}
+              </div>
+            </div>
+          ) : (
           <div>
             <h3 className="font-display text-sm text-gray-700 mb-1">칸마다 사진 고르기</h3>
             <p className="text-xs text-gray-400 mb-3 font-body font-normal">각 칸에서 2장 중 1장을 선택하세요</p>
@@ -333,29 +303,9 @@ export function EditView({ photos, initialFrame, onBack }: Props) {
               })}
             </div>
           </div>
+          )}
         </div>
       </div>
     </div>
   );
-}
-
-function preloadImages(
-  photoMap: Record<string, Photo>,
-  frame: FrameTemplate
-): Promise<void[]> {
-  const promises: Promise<void>[] = [];
-  for (const slot of frame.slots) {
-    if (!slot.photoId) continue;
-    const photo = photoMap[slot.photoId];
-    if (!photo) continue;
-    promises.push(
-      new Promise<void>((resolve) => {
-        const img = new Image();
-        img.onload = () => resolve();
-        img.onerror = () => resolve();
-        img.src = photo.src;
-      })
-    );
-  }
-  return Promise.all(promises);
 }

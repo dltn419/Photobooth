@@ -32,3 +32,69 @@ body {
   background: white;
   z-index: 50;
 }
+
+.booth {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+  background: radial-gradient(#efcdd7 1px, transparent 1px) 0 0 / 18px 18px, #fff5f7;
+  color: #352531;
+  font-family: system-ui, sans-serif;
+}
+.studio {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: min(100%, 880px);
+  background: white;
+  border-radius: 28px;
+  overflow: hidden;
+  box-shadow: 0 14px 48px #75204018;
+}
+.sample {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 32px;
+  background: linear-gradient(155deg, #ffe5eb, #ffc9d8);
+}
+.sample h1, .settings h2, .settings button, .album {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.sample h1 { font-size: 36px; color: #ac1749; }
+.print {
+  width: 68%;
+  aspect-ratio: 1181 / 1748;
+  position: relative;
+  background: white;
+  transform: rotate(-4deg);
+  box-shadow: 0 10px 25px #71203b33;
+}
+.print span { position: absolute; display: grid; place-items: center; background: #f1ebff; color: #887696; font-weight: bold; }
+.print span:nth-child(1), .print span:nth-child(4) { background: #ffedf0; color: #b9657d; }
+.print img { position: relative; width: 100%; height: 100%; }
+.settings { display: grid; gap: 12px; padding: 32px; min-width: 0; grid-template-columns: minmax(0,1fr); font-weight: 700; }
+.settings h2 { justify-content: start; }
+.settings h2 span { margin-left: auto; color: #bd1950; font-size: 14px; }
+.frames { display: grid; grid-template-columns: repeat(5,1fr); gap: 10px; padding: 4px; }
+.settings button, .album { border: 1px solid #e1dbe0; border-radius: 12px; min-height: 44px; cursor: pointer; }
+.frames button { position: relative; background: #eee9ed; overflow: hidden; aspect-ratio: 1181 / 1748; border-radius: 6px; }
+.frames svg { position: absolute; right: 2px; top: 2px; padding: 2px; background: #d51c57; border-radius: 50%; color: white; }
+.settings button[aria-pressed=true] { outline: 2px solid #dc245e; color: #b8124a; background-color: #ffe3e9; }
+.settings p { font-size: 13px; color: #71636b; text-align: center; font-weight: 500; margin-top: 6px; }
+.settings .primary { background: #d51c57; border: none; color: white; min-height: 52px; font-size: 18px; }
+.settings button:hover, .album:hover { filter: brightness(.95); }
+.album:focus-within { outline: 2px solid #b8124a; }
+@media (max-width: 740px) {
+  .booth { padding: 12px; }
+  .studio { grid-template-columns: minmax(0,1fr); max-width: 460px; }
+  .sample { padding: 14px 0 20px; gap: 10px; }
+  .sample h1 { font-size: 26px; }
+  .print { width: clamp(100px, 18dvh, 178px); }
+  .settings { padding: 16px; gap: 10px; }
+  .frames { display: flex; overflow-x: auto; }
+  .frames button { flex: 0 0 52px; }
+}

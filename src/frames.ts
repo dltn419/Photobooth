@@ -1,5 +1,5 @@
 import { bundledFrameFiles } from 'virtual:bundled-frames';
-import { type FrameTemplate, type Slot } from './types';
+import { type FrameTemplate, type FrameSlot } from './types';
 
 /**
  * CP1300 (1181 × 1748) 해상도 기준 원본 슬롯 고정 좌표
@@ -8,7 +8,7 @@ import { type FrameTemplate, type Slot } from './types';
  * - Slot 3: x=69, y=711, w=500, h=629
  * - Slot 4: x=608, y=711, w=500, h=629
  */
-export const defaultSlots: Slot[] = [
+export const defaultSlots: FrameSlot[] = [
   { x: 69, y: 65, w: 500, h: 629, photoId: null },   // Slot 1 (좌측 상단)
   { x: 608, y: 65, w: 500, h: 629, photoId: null },  // Slot 2 (우측 상단)
   { x: 69, y: 711, w: 500, h: 629, photoId: null },  // Slot 3 (좌측 하단)
