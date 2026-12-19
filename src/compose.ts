@@ -28,7 +28,17 @@ export function composeFinalImage(
 
   // Draw each photo into its slot with the active filter
   for (const slot of frame.slots) {
-    if (!slot.photoId || !photos[slot.photoId]) throw new Error('Missing photo');
+    if (!slot.photoId) {
+      ctx.fillStyle = '#f7edf2';
+      ctx.fillRect(slot.x, slot.y, slot.w, slot.h);
+      ctx.fillStyle = '#ab627c';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = 'bold 88px system-ui';
+      ctx.fillText(String(frame.slots.indexOf(slot) + 1), slot.x + slot.w/2, slot.y + slot.h/2);
+      continue;
+    }
+    if (!photos[slot.photoId]) throw new Error('Missing photo');
     const img = photos[slot.photoId];
 
     // 사진에만 필터 적용 후 restore로 상태 복구

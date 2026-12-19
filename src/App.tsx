@@ -75,7 +75,7 @@ export default function App() {
         setPhase('camera');
       }}
       initialFrame={{ ...selectedFrame, slots: selectedFrame.slots.map((slot, i) => ({
-        ...slot, photoId: photos.find(p => p.slotIndex === i)?.id ?? null,
+        ...slot, photoId: phase === 'album' ? photos[i].id : null,
       })) }} />;
   }
 
@@ -111,7 +111,7 @@ export default function App() {
               <button key={sec} aria-pressed={timerSeconds === sec} onClick={() => setTimerSeconds(sec)}>{sec}초</button>
             ))}
           </div>
-          <p>한 칸에 두 번씩 찍고 가장 좋은 네 컷을 골라요.</p>
+          <p>8장을 찍고 원하는 순서대로 4장을 골라요.</p>
           <button className="primary" onClick={() => setPhase('camera')}><Camera size={21} />촬영 시작하기</button>
           <label className="album">
             <Images size={19} />{loading ? '사진을 불러오는 중…' : '앨범에서 4장 고르기'}

@@ -66,8 +66,8 @@ export function EditView({ album, photos, initialFrame, onBack, onRetake }: Prop
 
   useEffect(() => { setSaved(false); }, [stamps]);
 
-  const photosForSlot = (slotIndex: number) =>
-    photos.filter((p) => p.slotIndex === slotIndex).sort((a, b) => a.takeIndex - b.takeIndex);
+  const picked = frame.slots.flatMap(slot => slot.photoId ? [slot.photoId] : []);
+  const complete = picked.length === frame.slots.length;
 
   useEffect(() => {
     let cancelled = false;
@@ -89,7 +89,7 @@ export function EditView({ album, photos, initialFrame, onBack, onRetake }: Prop
     }
 
     async function render() {
-      const images = await Promise.all(frame.slots.map(async ({ photoId }) => {
+      const images = await Promise.all(frame.slots.filter(slot => slot.photoId).map(async ({ photoId }) => {
         const photo = photos.find(p => p.id === photoId);
         if (!photo) throw new Error('Missing photo');
         return [photo.id, await decoded(photo.src)] as const;
@@ -110,11 +110,19 @@ export function EditView({ album, photos, initialFrame, onBack, onRetake }: Prop
     setFrame({ ...frame, slots });
   };
 
-  const assignSlot = (slotIndex: number, photoId: string) => {
-    const newSlots = [...frame.slots];
-    newSlots[slotIndex] = { ...newSlots[slotIndex], photoId };
-    setFrame({ ...frame, slots: newSlots });
-  };
+  function togglePhoto(id: string) {
+    setFrame(current => {
+      const order = current.slots.flatMap(slot => slot.photoId ? [slot.photoId] : []);
+      const index = order.indexOf(id);
+      if (index >= 0) order.splice(index, 1);
+      else if (order.length < current.slots.length) order.push(id);
+      else return current;
+      return {
+        ...current,
+        slots: current.slots.map((slot, i) => ({ ...slot, photoId: order[i] ?? null })),
+      };
+    });
+  }
 
   const handleSelectFrame = (newFrame: FrameTemplate) => {
     setFrame({
@@ -137,7 +145,7 @@ export function EditView({ album, photos, initialFrame, onBack, onRetake }: Prop
 
   const handleSave = async () => {
     const canvas = previewRef.current;
-    if (!ready || !canvas) return;
+    if (!complete || !ready || !canvas) return;
     setIsSaving(true);
     setSaved(false);
     try {
@@ -206,18 +214,19 @@ export function EditView({ album, photos, initialFrame, onBack, onRetake }: Prop
                 ))}
               </div>
             </> : <>
-              <p>각 칸에서 마음에 드는 사진을 한 장씩 골라요</p>
+              <p aria-live="polite"><strong>{picked.length} / {frame.slots.length}</strong> · {complete ? '번호를 다시 누르면 취소돼요' : '원하는 순서로 선택 · 다시 누르면 취소'}</p>
               <div className="takes">
-                {frame.slots.map((slot,i) =>
-                  <div key={i}>
-                    {photosForSlot(i).map(photo =>
-                      <button key={photo.id} aria-label={`${i+1}번 칸 ${photo.takeIndex+1}번째`}
-                        aria-pressed={slot.photoId === photo.id} onClick={() => assignSlot(i,photo.id)}>
-                        <img src={photo.src} alt="" style={{filter: activeFilterCss}} />
-                        <span>{i+1}</span>
-                        {slot.photoId === photo.id && <Check />}
-                      </button>)}
-                  </div>)}
+                {photos.map((photo, i) => {
+                  const rank = picked.indexOf(photo.id) + 1;
+                  return (
+                    <button key={photo.id} aria-label={`사진 ${i+1}${rank ? ', 선택 순서 ' + rank : ''}`}
+                      aria-pressed={rank > 0} disabled={complete && !rank}
+                      onClick={() => togglePhoto(photo.id)}>
+                      <img src={photo.src} alt="" style={{filter: activeFilterCss}} />
+                      {rank > 0 && <span>{rank}</span>}
+                    </button>
+                  );
+                })}
               </div>
             </>)}
             {tab === 1 && <>
@@ -233,7 +242,7 @@ export function EditView({ album, photos, initialFrame, onBack, onRetake }: Prop
               <div className="choices tones">
                 {filters.map((f,i) => <button key={f.name} aria-pressed={selectedFilter === i}
                   onClick={() => { setSelectedFilter(i); setStrength(100); }}>
-                  <img src={photos.find(p => p.id === frame.slots[0].photoId)?.src} alt="" style={{filter: filterCss(i,100)}} />
+                  <img src={photos.find(p => p.id === frame.slots[0].photoId)?.src ?? photos[0]?.src} alt="" style={{filter: filterCss(i,100)}} />
                   {f.name}
                 </button>)}
               </div>
@@ -260,8 +269,8 @@ export function EditView({ album, photos, initialFrame, onBack, onRetake }: Prop
 
           <footer>
             {!album && <button onClick={() => { if (confirm('지금 사진을 지우고 다시 촬영할까요?')) onRetake(); }}>다시 촬영</button>}
-            <button className="save" disabled={!ready || isSaving} onClick={handleSave}>
-              {saved ? <Check /> : <Download />}{saved ? '저장 완료!' : isSaving ? '저장 중…' : '사진 저장하기'}
+            <button className="save" disabled={!complete || !ready || isSaving} onClick={handleSave}>
+              {saved ? <Check /> : <Download />}{!complete ? `${frame.slots.length - picked.length}장 더 선택` : saved ? '저장 완료!' : isSaving ? '저장 중…' : '사진 저장하기'}
             </button>
           </footer>
         </section>

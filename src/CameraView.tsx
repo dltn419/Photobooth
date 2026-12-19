@@ -1,6 +1,6 @@
 // src/CameraView.tsx
 import { useRef, useState, useEffect, useCallback } from 'react';
-import { Camera, SwitchCamera, Check, X, AlertCircle, CameraOff, Timer } from 'lucide-react';
+import { Camera, SwitchCamera, X, AlertCircle, CameraOff, Timer } from 'lucide-react';
 import { useCamera } from './useCamera';
 import { builtinFrames, bundledFrames } from './frames';
 import {
@@ -8,8 +8,6 @@ import {
   FRAME_W,
   FRAME_H,
   TOTAL_SHOTS,
-  SLOT_COUNT,
-  SHOTS_PER_SLOT,
   SHOT_DELAY_MS,
   slotIndexForShot,
   takeIndexForShot,
@@ -41,7 +39,6 @@ export function CameraView({ initialFrame, timerSeconds = 5, onComplete, onCance
   const overlayRef = useRef<HTMLCanvasElement>(null);
 
   const activeSlotIndex = slotIndexForShot(currentShot);
-  const activeTake = takeIndexForShot(currentShot);
   const activeSlot = selectedFrame.slots[activeSlotIndex];
   const zooming = phase === 'countdown' || phase === 'shooting';
 
@@ -230,17 +227,12 @@ export function CameraView({ initialFrame, timerSeconds = 5, onComplete, onCance
     runSequence();
   };
 
-  const handleFinish = () => {
-    const frame = {
-      ...selectedFrame,
-      slots: selectedFrame.slots.map((s, i) => ({
-        ...s,
-        photoId: shots.find((p) => p.slotIndex === i && p.takeIndex === 0)?.id ?? null,
-      })),
-    };
-    stopCamera();
-    onComplete(shots, frame);
-  };
+  useEffect(() => {
+    if (phase === 'done' && shots.length === TOTAL_SHOTS) {
+      stopCamera();
+      onComplete(shots, selectedFrame);
+    }
+  }, [phase, shots, stopCamera, onComplete, selectedFrame]);
 
   const handleRetake = () => {
     setShots([]);
@@ -301,7 +293,7 @@ export function CameraView({ initialFrame, timerSeconds = 5, onComplete, onCance
             <div className="absolute bottom-3 left-3 bg-black/70 backdrop-blur-md text-white text-xs px-3 py-1.5 rounded-full font-body z-10 flex items-center gap-1.5 border border-white/20 shadow-md">
               <span className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
               <span>
-                칸 {activeSlotIndex + 1} · {activeTake + 1}/{SHOTS_PER_SLOT} · {currentShot + 1}/{TOTAL_SHOTS}
+                {currentShot + 1}/{TOTAL_SHOTS}
               </span>
             </div>
           )}
@@ -356,14 +348,14 @@ export function CameraView({ initialFrame, timerSeconds = 5, onComplete, onCance
         {phase !== 'idle' && (
           <div className="w-full max-w-sm">
             <div className="shot-grid">
-              {shots.map((shot) => (
+              {shots.map((shot, index) => (
                 <div
                   key={shot.id}
                   className="flex-shrink-0 w-16 h-20 rounded-lg overflow-hidden border-2 border-brand-200 animate-scaleIn relative"
                 >
                   <img src={shot.src} alt="" className="w-full h-full object-cover" />
                   <span className="absolute bottom-0 left-0 right-0 bg-black/60 text-white text-xs text-center py-0.5">
-                    {shot.slotIndex + 1}-{shot.takeIndex + 1}
+                    {index + 1}
                   </span>
                 </div>
               ))}
@@ -375,7 +367,7 @@ export function CameraView({ initialFrame, timerSeconds = 5, onComplete, onCance
                     className="flex-shrink-0 w-16 h-20 rounded-lg border-2 border-dashed border-gray-300 flex items-center justify-center"
                   >
                     <span className="text-gray-400 text-xs">
-                      {slotIndexForShot(idx) + 1}-{takeIndexForShot(idx) + 1}
+                      {idx + 1}
                     </span>
                   </div>
                 );
@@ -466,11 +458,11 @@ export function CameraView({ initialFrame, timerSeconds = 5, onComplete, onCance
 
           {(phase === 'countdown' || phase === 'shooting') && (
             <div className="flex-1 flex items-center justify-center py-3.5 bg-gray-200 rounded-xl font-display text-lg text-gray-500">
-              칸 {activeSlotIndex + 1}/{SLOT_COUNT} · {activeTake + 1}/{SHOTS_PER_SLOT}장
+              {TOTAL_SHOTS}장 중 {currentShot + 1}번째 촬영
             </div>
           )}
 
-          {phase === 'done' && (
+          {phase === 'done' && shots.length < TOTAL_SHOTS && (
             <>
               <button
                 onClick={handleRetake}
@@ -478,13 +470,7 @@ export function CameraView({ initialFrame, timerSeconds = 5, onComplete, onCance
               >
                 다시 촬영
               </button>
-              <button
-                onClick={handleFinish}
-                className="flex-1 flex items-center justify-center gap-2 py-3.5 bg-brand-500 text-white rounded-xl font-display text-lg shadow-lg hover:bg-brand-600 active:scale-95 transition-all"
-              >
-                <Check size={22} />
-                사진 고르기
-              </button>
+              <p role="alert">촬영이 중단됐어요. 다시 촬영해 주세요.</p>
             </>
           )}
         </div>
