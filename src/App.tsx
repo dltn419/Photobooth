@@ -31,7 +31,7 @@ async function readAlbum(files: File[], frame: FrameTemplate) {
 export default function App() {
   const [phase, setPhase] = useState<Phase>('home');
   const [photos, setPhotos] = useState<Photo[]>([]);
-  const [selectedFrame, setSelectedFrame] = useState(builtinFrames[0]);
+  const [selectedFrame, setSelectedFrame] = useState(builtinFrames.find(f => f.id === '파천네컷 기본') ?? builtinFrames[0]);
   const [timerSeconds, setTimerSeconds] = useState(5);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');

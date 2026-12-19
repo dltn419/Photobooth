@@ -58,6 +58,7 @@ export function CameraView({ initialFrame, timerSeconds = 5, onComplete, onCance
     const img = new Image();
     img.onload = () => setOverlayImg(img);
     img.src = selectedFrame.overlayUrl;
+    return () => { img.onload = null; };
   }, [selectedFrame.overlayUrl]);
 
   // 프레임 이동 및 줌 스케일 계산 (CP1300 해상도 1181x1748 기반)
@@ -247,11 +248,11 @@ export function CameraView({ initialFrame, timerSeconds = 5, onComplete, onCance
     setCurrentShot(0);
   };
 
-  const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
+  const isMobile = navigator.maxTouchPoints > 0 || /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
   const framesList = bundledFrames.length > 0 ? bundledFrames : builtinFrames;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-brand-50 via-white to-brand-100 flex flex-col">
+    <div className="capture min-h-screen bg-gradient-to-br from-brand-50 via-white to-brand-100 flex flex-col">
       <header className="flex items-center justify-between px-4 py-3 bg-white/80 backdrop-blur-sm border-b border-brand-100">
         <button
           onClick={() => { stopCamera(); onCancel(); }}
@@ -264,11 +265,11 @@ export function CameraView({ initialFrame, timerSeconds = 5, onComplete, onCance
         <div className="w-16" />
       </header>
 
-      <div className="flex-1 flex flex-col items-center justify-center p-4 gap-4">
+      <div className="capture-layout flex-1 flex flex-col items-center justify-center p-4 gap-4">
         {/* CP1300 인쇄 비율(1181/1748) 스테이지 */}
         <div 
           ref={stageRef}
-          className="relative w-full max-w-sm aspect-[1181/1748] rounded-2xl overflow-hidden shadow-2xl bg-black"
+          className="viewfinder relative w-full max-w-sm aspect-[1181/1748] rounded-2xl overflow-hidden shadow-2xl bg-black"
         >
           <div className="absolute inset-0 camera-stage">
             <video
@@ -297,7 +298,7 @@ export function CameraView({ initialFrame, timerSeconds = 5, onComplete, onCance
 
           {/* 좌측 상단 샷 정보 뱃지 */}
           {(phase === 'countdown' || phase === 'shooting') && (
-            <div className="absolute top-3 left-3 bg-black/70 backdrop-blur-md text-white text-xs px-3 py-1.5 rounded-full font-body z-10 flex items-center gap-1.5 border border-white/20 shadow-md">
+            <div className="absolute bottom-3 left-3 bg-black/70 backdrop-blur-md text-white text-xs px-3 py-1.5 rounded-full font-body z-10 flex items-center gap-1.5 border border-white/20 shadow-md">
               <span className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
               <span>
                 칸 {activeSlotIndex + 1} · {activeTake + 1}/{SHOTS_PER_SLOT} · {currentShot + 1}/{TOTAL_SHOTS}
@@ -312,7 +313,7 @@ export function CameraView({ initialFrame, timerSeconds = 5, onComplete, onCance
                 key={countdown}
                 className="animate-in zoom-in-50 fade-in duration-300 ease-out bg-black/40 backdrop-blur-md px-6 py-1 rounded-full border border-white/20 shadow-2xl flex items-center justify-center"
               >
-                <span className="font-display text-7xl md:text-8xl text-amber-400 font-extrabold tracking-tight drop-shadow-[0_4px_8px_rgba(0,0,0,0.8)]">
+                <span className="font-display text-[clamp(3rem,9dvh,6rem)] leading-none text-amber-400 font-extrabold tracking-tight drop-shadow-[0_4px_8px_rgba(0,0,0,0.8)]">
                   {countdown}
                 </span>
               </div>
@@ -352,9 +353,9 @@ export function CameraView({ initialFrame, timerSeconds = 5, onComplete, onCance
         </div>
 
         {/* 하단 썸네일 */}
-        {shots.length > 0 && (
+        {phase !== 'idle' && (
           <div className="w-full max-w-sm">
-            <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+            <div className="shot-grid">
               {shots.map((shot) => (
                 <div
                   key={shot.id}
@@ -385,7 +386,7 @@ export function CameraView({ initialFrame, timerSeconds = 5, onComplete, onCance
 
         {/* 타이머 / 프레임 선택 */}
         {phase === 'idle' && (
-          <div className="w-full max-w-sm flex flex-col gap-3">
+          <div className="camera-options w-full max-w-sm flex flex-col gap-3">
             <div className="flex items-center justify-between bg-white/80 p-2.5 rounded-xl border border-brand-100">
               <span className="text-xs font-semibold text-gray-700 flex items-center gap-1">
                 <Timer size={14} className="text-brand-500" /> 타이머
@@ -394,6 +395,7 @@ export function CameraView({ initialFrame, timerSeconds = 5, onComplete, onCance
                 {[5, 8, 10].map((sec) => (
                   <button
                     key={sec}
+                    aria-pressed={selectedTimer === sec}
                     onClick={() => setSelectedTimer(sec)}
                     className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
                       selectedTimer === sec
@@ -409,11 +411,12 @@ export function CameraView({ initialFrame, timerSeconds = 5, onComplete, onCance
 
             {framesList.length > 1 && (
               <div>
-                <p className="text-xs text-gray-500 mb-1.5 text-center font-body">촬영할 프레임</p>
-                <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1 items-center justify-center">
+                <p className="text-gray-700 mb-2 text-center font-body">촬영할 프레임 · {selectedFrame.name}</p>
+                <div className="frame-picker">
                   {framesList.map((f) => (
                     <button
                       key={f.id}
+                      aria-pressed={selectedFrame.id === f.id}
                       onClick={() => setSelectedFrame(f)}
                       className={`flex-shrink-0 w-12 h-[71px] rounded-lg border-2 overflow-hidden transition-all ${
                         selectedFrame.id === f.id

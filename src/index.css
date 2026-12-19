@@ -79,8 +79,8 @@ body {
 .settings { display: grid; gap: 12px; padding: 32px; min-width: 0; grid-template-columns: minmax(0,1fr); font-weight: 700; }
 .settings h2 { justify-content: start; }
 .settings h2 span { margin-left: auto; color: #bd1950; font-size: 14px; }
-.frames { display: grid; grid-template-columns: repeat(5,1fr); gap: 10px; padding: 4px; }
-.settings button, .album { border: 1px solid #e1dbe0; border-radius: 12px; min-height: 44px; cursor: pointer; }
+.frames { display: grid; grid-template-columns: repeat(4,1fr); gap: 10px; padding: 4px; }
+.settings button, .album { border: 1px solid #e1dbe0; border-radius: 12px; min-height: 48px; cursor: pointer; }
 .frames button { position: relative; background: #eee9ed; overflow: hidden; aspect-ratio: 1181 / 1748; border-radius: 6px; }
 .frames svg { position: absolute; right: 2px; top: 2px; padding: 2px; background: #d51c57; border-radius: 50%; color: white; }
 .settings button[aria-pressed=true] { outline: 2px solid #dc245e; color: #b8124a; background-color: #ffe3e9; }
@@ -88,7 +88,7 @@ body {
 .settings .primary { background: #d51c57; border: none; color: white; min-height: 52px; font-size: 18px; }
 .settings button:hover, .album:hover { filter: brightness(.95); }
 .album:focus-within { outline: 2px solid #b8124a; }
-@media (max-width: 740px) {
+@media (max-width: 599px) {
   .booth { padding: 12px; }
   .studio { grid-template-columns: minmax(0,1fr); max-width: 460px; }
   .sample { padding: 14px 0 20px; gap: 10px; }
@@ -97,4 +97,70 @@ body {
   .settings { padding: 16px; gap: 10px; }
   .frames { display: flex; overflow-x: auto; }
   .frames button { flex: 0 0 52px; }
+}
+
+/* 터치 화면에서 프레임과 촬영 순서를 한눈에 확인 */
+.capture, .editor { min-height: 100dvh; }
+.capture header, .editor header { padding-block: 4px; }
+.capture button, .editor button { min-height: 48px; min-width: 48px; }
+.capture header button, .editor header button { padding-inline: 6px; }
+.frame-picker, .shot-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding: 4px;
+  justify-items: center;
+}
+.frame-picker button { width: 100%; max-width: 76px; height: auto; aspect-ratio: 1181 / 1748; }
+.shot-grid > div { width: 100%; height: auto; aspect-ratio: 500 / 629; }
+.camera-options button, .camera-options span, .camera-options p { font-size: 1rem; }
+.camera-options button { min-width: 56px; }
+@media (min-width: 600px) {
+  .booth { padding: 12px; }
+  .studio { width: min(100%, 960px); }
+  .settings { padding: 24px; gap: 14px; }
+  .frames { justify-items: center; }
+  .frames button { width: min(100%, 12dvh); }
+  .print { width: min(70%, 49dvh); }
+  .settings p { font-size: 15px; }
+  .capture header span, .editor header span { font-size: 1rem; }
+  .capture-layout > div:not(.viewfinder), .capture footer > div { max-width: 640px; }
+  .frame-picker, .shot-grid { grid-template-columns: repeat(8, minmax(0,1fr)); }
+  .frame-picker button { max-width: 64px; }
+  .capture footer { padding: 12px; }
+  .viewfinder { max-width: clamp(180px, calc((100dvh - 420px) * .6756), 520px); }
+}
+@media (min-width: 600px) and (orientation: portrait) {
+  .studio { grid-template-columns: 1fr; max-width: 680px; }
+  .sample { gap: 14px; padding: 20px; }
+  .print { width: clamp(140px, calc((100dvh - 610px) * .6756), 346px); }
+  .frames { grid-template-columns: repeat(8,1fr); }
+  .settings { gap: 12px; }
+}
+@media (min-width: 800px) and (orientation: landscape) {
+  .capture {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(380px, 1.1fr);
+    grid-template-rows: auto 1fr auto auto 1fr;
+    column-gap: 24px;
+    padding: 0 max(20px, (100vw - 1140px) / 2);
+  }
+  .capture header { grid-column: 1 / -1; }
+  .capture-layout { display: contents; }
+  .viewfinder {
+    grid-row: 2 / 6;
+    place-self: center;
+    max-width: min(100%, calc((100dvh - 90px) * .6756));
+  }
+  .capture-layout > div:not(.viewfinder) { grid-area: 3 / 2; align-self: end; justify-self: center; }
+  .capture footer { grid-area: 4 / 2; align-self: start; padding: 16px 0; background: transparent; border: 0; }
+  .capture .frame-picker, .shot-grid { grid-template-columns: repeat(4, 1fr); }
+  .capture .frame-picker button { max-width: min(14dvh, 96px); }
+  .shot-grid > div { max-width: min(19dvh, 132px); }
+}
+@media (min-width: 600px) and (max-height: 660px) {
+  .settings { padding: 14px; gap: 8px; }
+}
+@media (min-width: 800px) and (orientation: landscape) and (max-height: 660px) {
+  .camera-options { gap: 6px; }
 }

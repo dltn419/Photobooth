@@ -1,35 +1,17 @@
 import { Fragment, useRef, useState, useEffect } from 'react';
-import { Download, ArrowLeft, RotateCcw, Check, Sparkles } from 'lucide-react';
-import { defaultSlots, bundledFrames } from './frames';
-import { APP_TITLE, SLOT_COUNT, type FrameTemplate, type Photo } from './types';
+import { ArrowLeft, Check, Download, Images, LayoutGrid, Palette, RotateCcw, Sticker, Trash2, ArrowLeftRight } from 'lucide-react';
+import { builtinFrames } from './frames';
+import { FRAME_W, FRAME_H, type FrameTemplate, type Photo } from './types';
 import { loadImage, composeFinalImage, canvasToJpgBlob, downloadBlob } from './compose';
+import { filters, filterCss } from './filters';
+import { stickers, stampPrint, type Stamp } from './stickers';
+import './editor.css';
 
-// 필터 프리셋 정의 (핵심 4종, 뽀샤시에 피부 매끈화 효과 추가)
-export type FilterType = 'normal' | 'grayscale' | 'warm' | 'warm2' | 'vintage';
-
-interface FilterOption {
-  id: FilterType;
-  name: string;
-  cssFilter: string;
-}
-
-const FILTER_OPTIONS: FilterOption[] = [
-  { id: 'normal', name: '원본', cssFilter: 'none' },
-  { 
-    id: 'warm', 
-    name: '뽀샤시 Lv1', 
-    // Lv1: 자연스러운 톤업 + 이목구비를 지키면서 얇은 피부결 보정
-    cssFilter: 'blur(0.4px) brightness(106%) contrast(96%) saturate(105%)' 
-  },
-  { 
-    id: 'warm2', 
-    name: '뽀샤시 Lv2', 
-    // Lv2: 블러를 0.7px로 올리고 contrast를 90%로 낮춰 근접샷 모공 음영을 강력히 삭제
-    cssFilter: 'blur(0.7px) brightness(112%) contrast(90%) saturate(106%)' 
-  },
-  { id: 'grayscale', name: '흑백', cssFilter: 'grayscale(100%)' },
-  { id: 'vintage', name: '빈티지', cssFilter: 'sepia(35%) contrast(105%) brightness(95%)' },
+const tabs = [
+  { name: '사진', icon: Images }, { name: '프레임', icon: LayoutGrid },
+  { name: '필터', icon: Palette }, { name: '스티커', icon: Sticker },
 ];
+
 type Props = {
   album: boolean;
   photos: Photo[];
@@ -43,12 +25,46 @@ export function EditView({ album, photos, initialFrame, onBack, onRetake }: Prop
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
-  const [selectedFilter, setSelectedFilter] = useState<FilterType>('normal');
+  const [selectedFilter, setSelectedFilter] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const cache = useRef(new Map<string, Promise<HTMLImageElement>>());
   const previewRef = useRef<HTMLCanvasElement>(null);
 
-  const activeFilterCss = FILTER_OPTIONS.find((f) => f.id === selectedFilter)?.cssFilter ?? 'none';
+  const [strength, setStrength] = useState(100);
+  const [tab, setTab] = useState(0);
+  const [stamps, setStamps] = useState<Stamp[]>([]);
+  const [activeId, setActiveId] = useState<number>();
+  const active = stamps.find(s => s.id === activeId);
+  const nextId = useRef(0);
+  const drag = useRef<{pointer: number; id: number; dx: number; dy: number}>();
+  const activeFilterCss = filterCss(selectedFilter, strength);
+
+  function addStamp(kind: number) {
+    const id = ++nextId.current;
+    const offset = (stamps.length % 5) * 60;
+    setStamps([...stamps, { id, kind, x: FRAME_W/2 + offset, y: 700 + offset, size: 210, angle: 0 }]);
+    setActiveId(id);
+  }
+
+  function updateStamp(id: number, patch: Partial<Stamp>) {
+    setStamps(list => list.map(s => {
+      if (s.id !== id) return s;
+      const updated = { ...s, ...patch };
+      const margin = updated.size / 2;
+      updated.x = Math.max(margin, Math.min(FRAME_W - margin, updated.x));
+      updated.y = Math.max(margin, Math.min(FRAME_H - margin, updated.y));
+      return updated;
+    }));
+  }
+
+  function printPoint(event: React.PointerEvent) {
+    const rect = previewRef.current!.getBoundingClientRect();
+    return { x: (event.clientX - rect.left) * FRAME_W / rect.width,
+             y: (event.clientY - rect.top) * FRAME_H / rect.height };
+  }
+
+  useEffect(() => { setSaved(false); }, [stamps]);
 
   const photosForSlot = (slotIndex: number) =>
     photos.filter((p) => p.slotIndex === slotIndex).sort((a, b) => a.takeIndex - b.takeIndex);
@@ -59,13 +75,26 @@ export function EditView({ album, photos, initialFrame, onBack, onRetake }: Prop
     setFailed(false);
     setSaved(false);
 
+    // Reuse decoded photos while the strength slider moves.
+    function decoded(src: string) {
+      let image = cache.current.get(src);
+      if (!image) {
+        image = loadImage(src).catch(error => {
+          cache.current.delete(src);
+          throw error;
+        });
+        cache.current.set(src, image);
+      }
+      return image;
+    }
+
     async function render() {
       const images = await Promise.all(frame.slots.map(async ({ photoId }) => {
         const photo = photos.find(p => p.id === photoId);
         if (!photo) throw new Error('Missing photo');
-        return [photo.id, await loadImage(photo.src)] as const;
+        return [photo.id, await decoded(photo.src)] as const;
       }));
-      const overlay = frame.overlayUrl ? await loadImage(frame.overlayUrl) : null;
+      const overlay = frame.overlayUrl ? await decoded(frame.overlayUrl) : null;
       if (cancelled || !previewRef.current) return;
       composeFinalImage(previewRef.current, frame, Object.fromEntries(images), overlay, activeFilterCss);
       setReady(true);
@@ -98,14 +127,12 @@ export function EditView({ album, photos, initialFrame, onBack, onRetake }: Prop
   };
 
   const handleReset = () => {
-    setSelectedFilter('normal');
-    setFrame({
-      ...initialFrame,
-      slots: defaultSlots.map((s, i) => ({
-        ...s,
-        photoId: photos.find((p) => p.slotIndex === i && p.takeIndex === 0)?.id ?? null,
-      })),
-    });
+    setSelectedFilter(0);
+    setStrength(100);
+    setStamps([]);
+    setActiveId(undefined);
+    setFrame(initialFrame);
+    setTab(0);
   };
 
   const handleSave = async () => {
@@ -114,7 +141,7 @@ export function EditView({ album, photos, initialFrame, onBack, onRetake }: Prop
     setIsSaving(true);
     setSaved(false);
     try {
-      const blob = await canvasToJpgBlob(canvas, 0.95);
+      const blob = await canvasToJpgBlob(await stampPrint(canvas, stamps), 0.95);
       const date = new Date().toISOString().slice(0, 10).replace(/-/g, '');
       downloadBlob(blob, `파천네컷_${date}.jpg`);
       setSaved(true);
@@ -127,185 +154,118 @@ export function EditView({ album, photos, initialFrame, onBack, onRetake }: Prop
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-brand-50 via-white to-brand-100 flex flex-col">
-      <header className="flex items-center justify-between px-4 py-3 bg-white/80 backdrop-blur-sm border-b border-brand-100">
-        <button
-          onClick={onBack}
-          className="flex items-center gap-1.5 text-gray-600 hover:text-brand-600 transition-colors"
-        >
-          <ArrowLeft size={20} />
-          <span className="text-sm font-medium">처음으로</span>
-        </button>
-        <h1 className="font-display text-lg text-brand-600">{APP_TITLE}</h1>
-        <button
-          onClick={handleReset}
-          className="flex items-center gap-1.5 text-gray-600 hover:text-brand-600 transition-colors"
-        >
-          <RotateCcw size={18} />
-          <span className="text-sm">초기화</span>
-        </button>
+    <main className="editor">
+      <header>
+        <button onClick={() => { if (saved || confirm('처음으로 돌아가면 지금 사진이 사라져요. 돌아갈까요?')) onBack(); }}><ArrowLeft /> 처음으로</button>
+        <h1 className="font-display">파천네컷</h1>
+        <button onClick={handleReset}><RotateCcw /> 초기화</button>
       </header>
-
-      <div className="flex-1 flex flex-col lg:flex-row gap-6 p-4 max-w-5xl mx-auto w-full">
-        {/* CP1300 비율 (1181/1748) 미리보기 영역 */}
-        <div className="flex-1 flex flex-col items-center gap-4">
-          <div className="relative w-full max-w-xs aspect-[1181/1748] rounded-2xl overflow-hidden shadow-2xl bg-white">
-            <canvas ref={previewRef} className={ready ? 'w-full h-full' : 'hidden'} />
-            {!ready && <div className="flex h-full items-center justify-center" role="status">
-              {failed ? <button onClick={() => setRetry(retry + 1)}>불러오기 실패 · 다시 시도</button> : '미리보기 준비 중…'}
-            </div>}
-          </div>
-
-          <button
-            onClick={handleSave}
-            disabled={!ready || isSaving}
-            className={`flex items-center justify-center gap-2 px-8 py-3.5 rounded-xl font-display text-lg shadow-lg active:scale-95 transition-all w-full max-w-xs ${
-              saved
-                ? 'bg-green-500 text-white'
-                : 'bg-brand-500 text-white hover:bg-brand-600'
-            } disabled:opacity-70`}
-          >
-            {saved ? (
-              <>
-                <Check size={22} />
-                저장 완료!
-              </>
-            ) : isSaving ? (
-              '저장 중...'
-            ) : (
-              <>
-                <Download size={22} />
-                사진 저장하기
-              </>
-            )}
-          </button>
-          {!album && <button className="text-brand-700 py-2" onClick={onRetake}>다시 촬영</button>}
+      <div className="edit-layout">
+        <div className="result-print">
+          <canvas ref={previewRef} aria-label="네컷 미리보기" />
+          {stamps.map(s => (
+            <button key={s.id} className="stamp" aria-label={stickers[s.kind].name + ' 스티커'}
+              aria-pressed={tab === 3 && activeId === s.id}
+              style={{left: s.x/FRAME_W*100+'%', top: s.y/FRAME_H*100+'%', width: 'max(48px, '+s.size/FRAME_W*100+'%)'}}
+              onClick={() => { setTab(3); setActiveId(s.id); }}
+              onPointerDown={e => {
+                const point = printPoint(e);
+                drag.current = {pointer: e.pointerId, id: s.id, dx: s.x-point.x, dy: s.y-point.y};
+                e.currentTarget.setPointerCapture(e.pointerId);
+                setActiveId(s.id);
+                setTab(3);
+              }}
+              onPointerMove={e => {
+                const d = drag.current;
+                if (!d || d.pointer !== e.pointerId || d.id !== s.id) return;
+                const point = printPoint(e);
+                updateStamp(s.id, {x: point.x + d.dx, y: point.y + d.dy});
+              }}
+              onLostPointerCapture={() => { drag.current = undefined; }}>
+              <img draggable={false} src={stickers[s.kind].src} alt="" style={{width: s.size/FRAME_W*100+'cqw', transform: 'rotate('+s.angle+'deg)'}} />
+            </button>
+          ))}
+          {failed && <button className="retry" onClick={() => setRetry(retry+1)}>불러오기 실패 · 다시 시도</button>}
         </div>
 
-        <div className="w-full lg:w-80 flex flex-col gap-6">
-          {/* 필터 선택바 */}
-          <div>
-            <div className="flex items-center gap-1.5 text-sm font-display text-gray-700 mb-2">
-              <Sparkles size={16} className="text-brand-500" />
-              <span>사진 필터</span>
-            </div>
-            <div className="grid grid-cols-5 gap-1">
-              {FILTER_OPTIONS.map((f) => (
-                <button
-                  key={f.id}
-                  onClick={() => setSelectedFilter(f.id)}
-                  className={`flex flex-col items-center gap-1 p-1.5 rounded-xl border transition-all ${
-                    selectedFilter === f.id
-                      ? 'border-brand-500 bg-brand-50/50 ring-2 ring-brand-300 scale-105'
-                      : 'border-gray-200 hover:border-brand-300 bg-white'
-                  }`}
-                >
-                  <div className="w-full aspect-square rounded-lg overflow-hidden bg-gray-100 border border-gray-100">
-                    {photos[0] ? (
-                      <img
-                        src={photos[0].src}
-                        alt={f.name}
-                        className="w-full h-full object-cover"
-                        style={{ filter: f.cssFilter }}
-                      />
-                    ) : (
-                      <div
-                        className="w-full h-full bg-gradient-to-tr from-rose-400 to-amber-300"
-                        style={{ filter: f.cssFilter }}
-                      />
-                    )}
-                  </div>
-                  <span className="text-[11px] font-medium text-gray-700">{f.name}</span>
-                </button>
-              ))}
-            </div>
-          </div>
+        <section className="tools">
+          <nav aria-label="편집 도구">
+            {tabs.map(({name, icon: Icon}, i) =>
+              <button key={name} aria-pressed={tab === i} onClick={() => setTab(i)}><Icon />{name}</button>)}
+          </nav>
 
-          {bundledFrames.length > 1 && (
-            <div>
-              <h3 className="font-display text-sm text-gray-700 mb-2">프레임 변경</h3>
-              <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-                {bundledFrames.map((f) => (
-                  <button
-                    key={f.id}
-                    onClick={() => handleSelectFrame(f)}
-                    className={`flex-shrink-0 w-12 h-[71px] rounded-lg border-2 overflow-hidden transition-all ${
-                      frame.id === f.id
-                        ? 'border-brand-500 ring-2 ring-brand-300 scale-105'
-                        : 'border-gray-200 hover:border-brand-300'
-                    }`}
-                    title={f.name}
-                  >
-                    {f.overlayUrl ? (
-                      <img src={f.overlayUrl} alt={f.name} className="w-full h-full object-cover" />
-                    ) : (
-                      <div className="w-full h-full" style={{ backgroundColor: f.bgColor }} />
-                    )}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {album ? (
-            <div>
-              <h3 className="font-display text-sm text-gray-700 mb-2">사진 순서 바꾸기</h3>
-              <div className="flex items-center">
+          <div className="options">
+            {tab === 0 && (album ? <>
+              <p>화살표를 눌러 사진 순서를 바꿔요</p>
+              <div className="album-order">
                 {frame.slots.map((slot, i) => (
                   <Fragment key={i}>
-                    <img className="min-w-0 flex-1 rounded-lg" src={photos.find(p => p.id === slot.photoId)?.src} alt={`${i+1}번 사진`} />
-                    {i < SLOT_COUNT - 1 && <button className="shrink-0 w-9 h-12 text-brand-700 text-xl"
-                      aria-label={`${i+1}번과 ${i+2}번 바꾸기`} onClick={() => swap(i)}>⇄</button>}
+                    <img src={photos.find(p => p.id === slot.photoId)?.src} alt={`${i+1}번 사진`} style={{filter: activeFilterCss}} />
+                    {i < frame.slots.length-1 && <button aria-label={`${i+1}번과 ${i+2}번 바꾸기`} onClick={() => swap(i)}><ArrowLeftRight /></button>}
                   </Fragment>
                 ))}
               </div>
-            </div>
-          ) : (
-          <div>
-            <h3 className="font-display text-sm text-gray-700 mb-1">칸마다 사진 고르기</h3>
-            <p className="text-xs text-gray-400 mb-3 font-body font-normal">각 칸에서 2장 중 1장을 선택하세요</p>
-            <div className="flex flex-col gap-4">
-              {Array.from({ length: SLOT_COUNT }).map((_, i) => {
-                const chosen = frame.slots[i]?.photoId;
-                return (
+            </> : <>
+              <p>각 칸에서 마음에 드는 사진을 한 장씩 골라요</p>
+              <div className="takes">
+                {frame.slots.map((slot,i) =>
                   <div key={i}>
-                    <p className="text-xs font-medium text-gray-600 mb-2">칸 {i + 1}</p>
-                    <div className="grid grid-cols-2 gap-2">
-                      {photosForSlot(i).map((photo) => (
-                        <button
-                          key={photo.id}
-                          onClick={() => assignSlot(i, photo.id)}
-                          className={`relative aspect-[500/629] rounded-lg overflow-hidden border-2 transition-all ${
-                            chosen === photo.id
-                              ? 'border-brand-500 ring-2 ring-brand-300'
-                              : 'border-gray-200 hover:border-brand-300'
-                          }`}
-                        >
-                          <img
-                            src={photo.src}
-                            alt=""
-                            className="w-full h-full object-cover"
-                            style={{ filter: activeFilterCss }}
-                          />
-                          <span className="absolute bottom-1 left-1 bg-black/60 text-white text-[10px] px-1.5 py-0.5 rounded">
-                            {photo.takeIndex + 1}번째
-                          </span>
-                          {chosen === photo.id && (
-                            <span className="absolute top-1 right-1 bg-brand-500 text-white text-[10px] px-1.5 py-0.5 rounded font-bold">
-                              사용
-                            </span>
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                    {photosForSlot(i).map(photo =>
+                      <button key={photo.id} aria-label={`${i+1}번 칸 ${photo.takeIndex+1}번째`}
+                        aria-pressed={slot.photoId === photo.id} onClick={() => assignSlot(i,photo.id)}>
+                        <img src={photo.src} alt="" style={{filter: activeFilterCss}} />
+                        <span>{i+1}</span>
+                        {slot.photoId === photo.id && <Check />}
+                      </button>)}
+                  </div>)}
+              </div>
+            </>)}
+            {tab === 1 && <>
+              <p>{frame.name}</p>
+              <div className="choices">
+                {builtinFrames.map(f => <button key={f.id} title={f.name} aria-pressed={frame.id === f.id}
+                  onClick={() => handleSelectFrame(f)}>
+                  {f.overlayUrl ? <img src={f.overlayUrl} alt={f.name} /> : f.name}
+                </button>)}
+              </div>
+            </>}
+            {tab === 2 && <>
+              <div className="choices tones">
+                {filters.map((f,i) => <button key={f.name} aria-pressed={selectedFilter === i}
+                  onClick={() => { setSelectedFilter(i); setStrength(100); }}>
+                  <img src={photos.find(p => p.id === frame.slots[0].photoId)?.src} alt="" style={{filter: filterCss(i,100)}} />
+                  {f.name}
+                </button>)}
+              </div>
+              <label>강도<input type="range" min="0" max="100" disabled={!selectedFilter} value={selectedFilter ? strength : 0}
+                onChange={e => setStrength(+e.target.value)} /><output>{selectedFilter ? strength : 0}%</output></label>
+            </>}
+            {tab === 3 && <>
+              <p>{active ? '사진 위에서 스티커를 끌어 옮겨요' : '붙일 스티커를 골라요'}</p>
+              <div className="choices stickers">
+                {stickers.map((s,i) => <button key={s.name} onClick={() => addStamp(i)}><img src={s.src} alt={s.name} /></button>)}
+              </div>
+              {active && <div className="adjust">
+                <label>크기<input type="range" min="100" max="450" value={active.size}
+                  onChange={e => updateStamp(active.id, {size: +e.target.value})} /></label>
+                <label>회전<input type="range" min="-180" max="180" value={active.angle}
+                  onChange={e => updateStamp(active.id, {angle: +e.target.value})} /></label>
+                <button aria-label="스티커 삭제" onClick={() => {
+                  setStamps(stamps.filter(s => s.id !== active.id));
+                  setActiveId(undefined);
+                }}><Trash2 /></button>
+              </div>}
+            </>}
           </div>
-          )}
-        </div>
+
+          <footer>
+            {!album && <button onClick={() => { if (confirm('지금 사진을 지우고 다시 촬영할까요?')) onRetake(); }}>다시 촬영</button>}
+            <button className="save" disabled={!ready || isSaving} onClick={handleSave}>
+              {saved ? <Check /> : <Download />}{saved ? '저장 완료!' : isSaving ? '저장 중…' : '사진 저장하기'}
+            </button>
+          </footer>
+        </section>
       </div>
-    </div>
+    </main>
   );
 }
