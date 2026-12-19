@@ -8,8 +8,12 @@ class SoundManager {
       this.ctx = new AudioContextClass();
     }
     if (this.ctx.state === 'suspended') {
-      this.ctx.resume();
+      void this.ctx.resume().catch(() => {});
     }
+  }
+
+  enable() {
+    try { this.init(); } catch { return; }
   }
 
   // 카운트다운 삐- 소리

@@ -20,7 +20,7 @@ async function readAlbum(files: File[], frame: FrameTemplate) {
       canvas.width = w;
       canvas.height = h;
       drawImageCover(canvas.getContext('2d')!, image, 0, 0, w, h);
-      photos.push({ id: String(slotIndex), src: canvas.toDataURL(), slotIndex, takeIndex: 0 });
+      photos.push({ id: String(slotIndex), src: canvas.toDataURL() });
     } finally {
       URL.revokeObjectURL(url);
     }

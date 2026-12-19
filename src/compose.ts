@@ -63,27 +63,17 @@ export function composeFinalImage(
 
 export function drawImageCover(
   ctx: CanvasRenderingContext2D,
-  img: HTMLImageElement,
+  img: HTMLImageElement | HTMLVideoElement,
   x: number,
   y: number,
   w: number,
   h: number,
 ) {
-  const imgRatio = img.width / img.height;
-  const slotRatio = w / h;
-
-  let sx = 0, sy = 0, sw = img.width, sh = img.height;
-
-  if (imgRatio > slotRatio) {
-    // Image is wider — crop sides
-    sw = img.height * slotRatio;
-    sx = (img.width - sw) / 2;
-  } else {
-    // Image is taller — crop top/bottom
-    sh = img.width / slotRatio;
-    sy = (img.height - sh) / 2;
-  }
-
+  const width = img instanceof HTMLVideoElement ? img.videoWidth : img.naturalWidth;
+  const height = img instanceof HTMLVideoElement ? img.videoHeight : img.naturalHeight;
+  const scale = Math.max(w / width, h / height);
+  const sw = w / scale, sh = h / scale;
+  const sx = (width - sw) / 2, sy = (height - sh) / 2;
   ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
 }
 
